@@ -43,8 +43,8 @@ Or register a local checkout in `.agents/plugins.json`:
 
 ### Prerequisites & Rate Limits
 
-- **Python 3.10+** (`python3` on PATH; on Windows without a `python3` alias, change `"command": "python3"` in `mcp_config.json` to `"python"`).
-- **Zero pip installs** required — 100% Python standard library.
+- **Python 3.10+** — zero pip installs required (100% Python standard library).
+- **Cross-platform MCP launcher (`scripts/launch_mcp.mjs`)** — `mcp_config.json` uses Node.js (zero npm packages) to auto-detect a working Python 3.10+ binary (`python3` → `python` → `py -3` on Windows), avoiding the broken Microsoft Store `python3.exe` alias. If you run without Node.js, point `mcp_config.json` directly at your Python 3.10+ executable.
 - **GitHub rate limits**: Works out of the box without any token. If `gh` CLI is logged in (`gh auth status`) or `GITHUB_TOKEN` / `GH_TOKEN` is set, OSS Scout automatically uses authenticated GitHub API limits and caches responses for 10 minutes.
 
 ## CLI Quickstart
