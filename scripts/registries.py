@@ -42,7 +42,12 @@ def _github_item_to_candidate(item: dict[str, Any], *, ecosystem: str = "github"
     )
 
 
-def search_github(
+_QUERY_FILLERS = frozenset(
+    {"a", "an", "and", "for", "from", "in", "level", "lib", "library", "of", "on", "or", "simple", "the", "to", "tool", "with"}
+)
+
+
+def _github_search_once(
     query: str,
     *,
     language: str | None = None,
@@ -52,7 +57,6 @@ def search_github(
     include_archived: bool = False,
     min_stars: int = 0,
 ) -> tuple[list[Candidate], str | None]:
-    """Search GitHub repositories sorted by relevance/stars."""
     parts = [query.strip()]
     if language:
         parts.append(f"language:{language.strip()}")
@@ -72,7 +76,44 @@ def search_github(
     return [_github_item_to_candidate(item, kind=kind) for item in items[:limit]], None
 
 
-def search_npm(query: str, *, limit: int = 8) -> tuple[list[Candidate], str | None]:
+def search_github(
+    query: str,
+    *,
+    language: str | None = None,
+    topics: list[str] | None = None,
+    kind: str = "library",
+    limit: int = 8,
+    include_archived: bool = False,
+    min_stars: int = 0,
+) -> tuple[list[Candidate], str | None]:
+    """Search GitHub repositories, relaxing over-constrained 4+ word queries when hits are sparse."""
+    primary, err = _github_search_once(
+        query,
+        language=language,
+        topics=topics,
+        kind=kind,
+        limit=limit,
+        include_archived=include_archived,
+        min_stars=min_stars,
+    )
+    tokens = [t for t in re.findall(r"[a-zA-Z0-9_+-]+", query) if t.lower() not in _QUERY_FILLERS]
+    top_stars = max((c.stars for c in primary), default=0)
+    if len(tokens) >= 4 and top_stars < 200 and not any(op in query for op in ("OR", "topic:", "in:")):
+        relaxed_q = " ".join(tokens[-2:])
+        extra, _ = _github_search_once(
+            relaxed_q,
+            language=language,
+            topics=topics,
+            kind=kind,
+            limit=limit,
+            include_archived=include_archived,
+            min_stars=min_stars,
+        )
+        return (primary + extra)[: limit * 2], err if not (primary or extra) else None
+    return primary, err
+
+
+def search_npm(query: str, *, limit: int = 8, kind: str = "library") -> tuple[list[Candidate], str | None]:
     """Search the public npm registry."""
     q_encoded = urllib.parse.quote(query.strip())
     url = f"https://registry.npmjs.org/-/v1/search?text={q_encoded}&size={min(limit, 20)}"
@@ -106,7 +147,7 @@ def search_npm(query: str, *, limit: int = 8) -> tuple[list[Candidate], str | No
                 updated_at=str(pkg.get("date") or obj.get("updated") or ""),
                 topics=[str(k) for k in (pkg.get("keywords") or [])[:8]],
                 sources=["npm"],
-                kind="library",
+                kind=kind,
             )
         )
     return out, None

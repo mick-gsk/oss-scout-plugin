@@ -146,7 +146,7 @@ def run_search(
             include_archived=include_archived,
             min_stars=min_stars,
         ),
-        "npm": lambda: search_npm(npm_query, limit=per_source),
+        "npm": lambda: search_npm(npm_query, limit=per_source, kind=kind if kind != "any" else "library"),
         "pypi": lambda: search_pypi(query, limit=per_source, include_archived=include_archived),
         "mcp": lambda: search_mcp_registry(query, limit=per_source),
         "plugins": lambda: search_github_plugins(query, limit=per_source),
