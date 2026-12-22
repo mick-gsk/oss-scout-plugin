@@ -1,0 +1,204 @@
+#!/usr/bin/env python3
+"""Zero-dependency stdio MCP server (JSON-RPC 2.0) for oss-scout."""
+
+from __future__ import annotations
+
+import json
+import sys
+from pathlib import Path
+from typing import Any
+
+_SCRIPT_DIR = Path(__file__).resolve().parent
+if str(_SCRIPT_DIR) not in sys.path:
+    sys.path.insert(0, str(_SCRIPT_DIR))
+
+from engine import ALL_ECOSYSTEMS, format_search_markdown, inspect_target, run_search, scan_workspace_deps
+
+SERVER_INFO = {"name": "oss-scout", "version": "0.1.0"}
+DEFAULT_PROTOCOL = "2025-03-26"
+
+TOOLS: list[dict[str, Any]] = [
+    {
+        "name": "oss_search",
+        "description": (
+            "Search open-source libraries, CLI tools, services, and plugins in parallel across "
+            "GitHub, npm, PyPI, Official MCP Registry, Crates.io, Docker Hub, and Packagist. "
+            "Returns deduplicated candidates ranked by adoption, freshness, relevance, and license fit."
+        ),
+        "inputSchema": {
+            "type": "object",
+            "properties": {
+                "query": {"type": "string", "description": "Problem or capability to search for."},
+                "ecosystems": {
+                    "type": "array",
+                    "items": {"type": "string", "enum": list(ALL_ECOSYSTEMS)},
+                    "description": "Optional subset of registries. Auto-selected by kind/language if omitted.",
+                },
+                "kind": {
+                    "type": "string",
+                    "enum": ["any", "library", "cli", "plugin", "mcp", "service"],
+                    "default": "any",
+                    "description": "Artifact category to prioritize.",
+                },
+                "language": {"type": "string", "description": "Optional programming language filter (e.g. python, typescript)."},
+                "limit": {"type": "integer", "minimum": 1, "maximum": 20, "default": 8},
+                "min_stars": {"type": "integer", "minimum": 0, "default": 0},
+                "license_filter": {
+                    "type": "string",
+                    "enum": ["any", "permissive", "no-copyleft"],
+                    "default": "any",
+                },
+                "include_archived": {"type": "boolean", "default": False},
+            },
+            "required": ["query"],
+        },
+    },
+    {
+        "name": "oss_find_plugins",
+        "description": (
+            "Search for ready-made MCP servers, Antigravity/Claude/Gemini plugins, agent skills, "
+            "and framework extensions across the Official MCP Registry, GitHub, and npm."
+        ),
+        "inputSchema": {
+            "type": "object",
+            "properties": {
+                "query": {"type": "string", "description": "Capability, integration, or service name."},
+                "limit": {"type": "integer", "minimum": 1, "maximum": 20, "default": 8},
+            },
+            "required": ["query"],
+        },
+    },
+    {
+        "name": "oss_inspect",
+        "description": (
+            "Fetch a deep health, adoption, release, and license dossier for one candidate before recommending it. "
+            "Accepts 'owner/repo', a GitHub URL, 'pypi:<pkg>', 'npm:<pkg>', 'crates:<pkg>', or 'mcp:<name>'."
+        ),
+        "inputSchema": {
+            "type": "object",
+            "properties": {
+                "target": {"type": "string", "description": "Candidate identifier (e.g. 'owner/repo', 'pypi:pydantic', 'npm:zod')."},
+            },
+            "required": ["target"],
+        },
+    },
+    {
+        "name": "oss_check_deps",
+        "description": (
+            "Scan local project manifests (package.json, pyproject.toml, requirements.txt, Cargo.toml, go.mod) "
+            "to verify whether a suitable library is already installed before searching externally."
+        ),
+        "inputSchema": {
+            "type": "object",
+            "properties": {
+                "workspace": {"type": "string", "description": "Absolute or relative workspace directory path."},
+                "query": {"type": "string", "description": "Optional keyword filter for dependency names."},
+            },
+            "required": ["workspace"],
+        },
+    },
+]
+
+
+def _execute_tool(name: str, args: dict[str, Any]) -> tuple[str, bool]:
+    if name == "oss_search":
+        payload = run_search(
+            str(args.get("query") or ""),
+            ecosystems=args.get("ecosystems"),
+            kind=str(args.get("kind") or "any"),
+            language=args.get("language") or None,
+            limit=int(args.get("limit") or 8),
+            min_stars=int(args.get("min_stars") or 0),
+            include_archived=bool(args.get("include_archived", False)),
+            license_filter=str(args.get("license_filter") or "any"),
+        )
+        return format_search_markdown(payload), False
+
+    if name == "oss_find_plugins":
+        payload = run_search(
+            str(args.get("query") or ""),
+            kind="plugin",
+            limit=int(args.get("limit") or 8),
+        )
+        return format_search_markdown(payload), False
+
+    if name == "oss_inspect":
+        payload = inspect_target(str(args.get("target") or ""))
+        return json.dumps(payload, indent=2), not bool(payload.get("ok"))
+
+    if name == "oss_check_deps":
+        payload = scan_workspace_deps(str(args.get("workspace") or "."), query=str(args.get("query") or ""))
+        return json.dumps(payload, indent=2), bool(payload.get("error"))
+
+    return f"Unknown tool: {name}", True
+
+
+def handle_request(msg: dict[str, Any]) -> dict[str, Any] | None:
+    """Process one JSON-RPC 2.0 request and return a response object (or None for notifications)."""
+    method = msg.get("method")
+    req_id = msg.get("id")
+    params = msg.get("params") or {}
+
+    if method == "notifications/initialized" or req_id is None:
+        return None
+
+    if method == "initialize":
+        client_proto = params.get("protocolVersion") or DEFAULT_PROTOCOL
+        return {
+            "jsonrpc": "2.0",
+            "id": req_id,
+            "result": {
+                "protocolVersion": client_proto,
+                "capabilities": {"tools": {"listChanged": False}},
+                "serverInfo": SERVER_INFO,
+            },
+        }
+
+    if method == "ping":
+        return {"jsonrpc": "2.0", "id": req_id, "result": {}}
+
+    if method == "tools/list":
+        return {"jsonrpc": "2.0", "id": req_id, "result": {"tools": TOOLS}}
+
+    if method == "tools/call":
+        tool_name = str(params.get("name") or "")
+        tool_args = params.get("arguments") or {}
+        try:
+            text, is_error = _execute_tool(tool_name, tool_args)
+        except Exception as exc:
+            text, is_error = f"Tool execution error: {exc}", True
+        return {
+            "jsonrpc": "2.0",
+            "id": req_id,
+            "result": {"content": [{"type": "text", "text": text}], "isError": is_error},
+        }
+
+    return {
+        "jsonrpc": "2.0",
+        "id": req_id,
+        "error": {"code": -32601, "message": f"Method not found: {method}"},
+    }
+
+
+def main() -> int:
+    """Run the newline-delimited JSON-RPC stdio loop."""
+    for raw_line in sys.stdin:
+        line = raw_line.strip()
+        if not line:
+            continue
+        try:
+            msg = json.loads(line)
+        except json.JSONDecodeError as exc:
+            resp = {"jsonrpc": "2.0", "id": None, "error": {"code": -32700, "message": f"Parse error: {exc}"}}
+            sys.stdout.write(json.dumps(resp) + "\n")
+            sys.stdout.flush()
+            continue
+        resp = handle_request(msg)
+        if resp is not None:
+            sys.stdout.write(json.dumps(resp) + "\n")
+            sys.stdout.flush()
+    return 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

@@ -1,0 +1,11 @@
+{
+  "mcpServers": {
+    "oss-scout": {
+      "command": "python3",
+      "args": [
+        "-c",
+        "import os, runpy, sys; root = os.environ.get('PLUGIN_ROOT') or os.getcwd(); sys.path.insert(0, os.path.join(root, 'scripts')); runpy.run_path(os.path.join(root, 'scripts', 'mcp_server.py'), run_name='__main__')"
+      ]
+    }
+  }
+}

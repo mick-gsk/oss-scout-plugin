@@ -1,0 +1,15 @@
+{
+  "name": "oss-scout",
+  "displayName": "OSS Scout",
+  "version": "0.1.0",
+  "description": "Fast multi-registry open-source tool, library, plugin, and MCP server scout so agents reuse proven solutions instead of rebuilding them from scratch.",
+  "author": {
+    "name": "mick-gsk",
+    "url": "https://github.com/mick-gsk"
+  },
+  "homepage": "https://github.com/mick-gsk/oss-scout-plugin",
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/mick-gsk/oss-scout-plugin"
+  }
+}
