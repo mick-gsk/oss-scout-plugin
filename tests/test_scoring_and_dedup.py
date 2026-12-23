@@ -126,6 +126,95 @@ class TestModelsAndRanking(unittest.TestCase):
         self.assertIn("⚠️ GPL-3.0", md)
         self.assertIn("org/gpltool", md)
 
+    def test_word_boundary_relevance_prefers_token_over_substring(self) -> None:
+        now = datetime(2026, 12, 22, tzinfo=timezone.utc)
+        pdf_lib = Candidate(
+            name="pdf-lib",
+            ecosystem="npm",
+            url="https://www.npmjs.com/package/pdf-lib",
+            description="Create and modify documents",
+            license="MIT",
+            stars=500,
+            updated_at="2026-12-01T00:00:00Z",
+        )
+        spdf = Candidate(
+            name="spdf",
+            ecosystem="npm",
+            url="https://www.npmjs.com/package/spdf",
+            description="Unrelated internal utility",
+            license="MIT",
+            stars=500,
+            updated_at="2026-12-01T00:00:00Z",
+        )
+        s_pdf_lib = score_candidate(pdf_lib, "pdf", now=now)
+        s_spdf = score_candidate(spdf, "pdf", now=now)
+        self.assertGreater(s_pdf_lib - s_spdf, 10.0)
+
+    def test_mcp_without_metrics_marked_transparently(self) -> None:
+        now = datetime(2026, 12, 22, tzinfo=timezone.utc)
+        mcp_no_metrics = Candidate(
+            name="io.example/postgres-mcp",
+            ecosystem="mcp",
+            url="https://example.com/mcp",
+            install_cmd="npx -y @example/postgres-mcp",
+            description="Postgres MCP server",
+            updated_at="2026-12-01T00:00:00Z",
+            kind="mcp",
+        )
+        mcp_with_stars = Candidate(
+            name="org/postgres-mcp",
+            ecosystem="github",
+            url="https://github.com/org/postgres-mcp",
+            description="Postgres MCP server",
+            stars=2500,
+            license="MIT",
+            updated_at="2026-12-01T00:00:00Z",
+            kind="mcp",
+        )
+        self.assertFalse(mcp_no_metrics.metrics_available)
+        self.assertTrue(mcp_with_stars.metrics_available)
+        mcp_no_metrics.score = score_candidate(mcp_no_metrics, "postgres", now=now)
+        mcp_with_stars.score = score_candidate(mcp_with_stars, "postgres", now=now)
+        self.assertGreater(mcp_with_stars.score, mcp_no_metrics.score)
+
+        md = format_search_markdown(
+            {
+                "query": "postgres",
+                "ecosystems": ["mcp"],
+                "total_found": 1,
+                "results": [mcp_no_metrics.to_dict(now=now)],
+                "errors": {},
+            }
+        )
+        self.assertIn("[no metrics]", md)
+        self.assertIn("| n/a | n/a |", md)
+
+    def test_scoped_install_cmd_not_truncated_in_markdown(self) -> None:
+        now = datetime(2026, 12, 22, tzinfo=timezone.utc)
+        long_cmd = "pnpm add @organization-scope/very-long-schema-validation-package"
+        c = Candidate(
+            name="@organization-scope/very-long-schema-validation-package",
+            ecosystem="npm",
+            url="https://www.npmjs.com/package/@organization-scope/very-long-schema-validation-package",
+            install_cmd=long_cmd,
+            license="MIT",
+            monthly_downloads=100_000,
+            updated_at="2026-12-01T00:00:00Z",
+        )
+        c.score = score_candidate(c, "schema validation", now=now)
+        md = format_search_markdown(
+            {"query": "schema validation", "ecosystems": ["npm"], "total_found": 1, "results": [c.to_dict(now=now)], "errors": {}}
+        )
+        self.assertIn(f"`{long_cmd}`", md)
+
+    def test_resolve_ecosystems_new_languages(self) -> None:
+        self.assertEqual(resolve_ecosystems(None, language="java"), ["maven", "github"])
+        self.assertEqual(resolve_ecosystems(None, language="kotlin"), ["maven", "github"])
+        self.assertEqual(resolve_ecosystems(None, language="csharp"), ["nuget", "github"])
+        self.assertEqual(resolve_ecosystems(None, language="ruby"), ["rubygems", "github"])
+        self.assertEqual(resolve_ecosystems(None, language="go"), ["go", "github"])
+        self.assertEqual(resolve_ecosystems(None, preferred_ecosystems=["npm", "pypi"]), ["npm", "pypi"])
+
 
 if __name__ == "__main__":
     unittest.main()

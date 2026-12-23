@@ -12,17 +12,25 @@ _SCRIPT_DIR = Path(__file__).resolve().parent
 if str(_SCRIPT_DIR) not in sys.path:
     sys.path.insert(0, str(_SCRIPT_DIR))
 
-from engine import ALL_ECOSYSTEMS, format_search_markdown, inspect_target, run_search, scan_workspace_deps
+from engine import (
+    ALL_ECOSYSTEMS,
+    compare_targets,
+    format_compare_markdown,
+    format_search_markdown,
+    inspect_target,
+    run_search,
+    scan_workspace_deps,
+)
 
 
 def _build_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(
         prog="oss-scout",
-        description="Search open-source tools, libraries, plugins, and MCP servers across registries.",
+        description="Search, inspect, and compare open-source tools, libraries, plugins, and MCP servers.",
     )
     sub = parser.add_subparsers(dest="command", required=True)
 
-    p_search = sub.add_parser("search", help="Search GitHub, npm, PyPI, MCP Registry, Crates, Docker, Packagist.")
+    p_search = sub.add_parser("search", help="Search GitHub, npm, PyPI, MCP Registry, Crates, Docker, Packagist, Maven, NuGet, RubyGems, Go.")
     p_search.add_argument("query", help="Problem or capability query (e.g. 'pdf table extraction').")
     p_search.add_argument(
         "--ecosystems",
@@ -35,7 +43,7 @@ def _build_parser() -> argparse.ArgumentParser:
         choices=("any", "library", "cli", "plugin", "mcp", "service"),
         help="Artifact kind to prioritize.",
     )
-    p_search.add_argument("--language", default="", help="Optional language filter (e.g. python, typescript, rust).")
+    p_search.add_argument("--language", default="", help="Optional language filter (e.g. python, typescript, rust, java, csharp, go, ruby).")
     p_search.add_argument("--limit", type=int, default=10, help="Max ranked results (default: 10).")
     p_search.add_argument("--min-stars", type=int, default=0, help="Minimum GitHub stars filter.")
     p_search.add_argument("--include-archived", action="store_true", help="Include archived/deprecated projects.")
@@ -45,6 +53,7 @@ def _build_parser() -> argparse.ArgumentParser:
         choices=("any", "permissive", "no-copyleft"),
         help="License compatibility filter.",
     )
+    p_search.add_argument("--workspace", default=".", help="Workspace directory for package manager & .oss-scout.json policy (default: current directory).")
     p_search.add_argument("--json", action="store_true", dest="as_json", help="Output structured JSON.")
 
     p_plugins = sub.add_parser("plugins", help="Search MCP servers, agent plugins, skills, and extensions.")
@@ -52,13 +61,19 @@ def _build_parser() -> argparse.ArgumentParser:
     p_plugins.add_argument("--limit", type=int, default=10, help="Max ranked results.")
     p_plugins.add_argument("--json", action="store_true", dest="as_json", help="Output structured JSON.")
 
-    p_inspect = sub.add_parser("inspect", help="Inspect health, downloads, license, and release info for a candidate.")
-    p_inspect.add_argument("target", help="Target: owner/repo, GitHub URL, pypi:<pkg>, npm:<pkg>, crates:<pkg>, mcp:<name>.")
+    p_inspect = sub.add_parser("inspect", help="Inspect health, security (OSV/OpenSSF), npm fit, license, and release info for a candidate.")
+    p_inspect.add_argument("target", help="Target: owner/repo, GitHub URL, pypi:<pkg>, npm:<pkg>, crates:<pkg>, maven:<g:a>, nuget:<pkg>, mcp:<name>.")
+    p_inspect.add_argument("--workspace", default=".", help="Workspace directory for package manager & .oss-scout.json policy.")
     p_inspect.add_argument("--json", action="store_true", dest="as_json", help="Output structured JSON.")
 
-    p_deps = sub.add_parser("deps", help="Check dependencies already installed in a local workspace.")
+    p_compare = sub.add_parser("compare", help="Compare 2-4 candidates side-by-side (adoption, security, license, footprint, TS types).")
+    p_compare.add_argument("targets", nargs="+", help="2-4 targets (e.g. npm:zod npm:valibot npm:yup).")
+    p_compare.add_argument("--workspace", default=".", help="Workspace directory for package manager & .oss-scout.json policy.")
+    p_compare.add_argument("--json", action="store_true", dest="as_json", help="Output structured JSON.")
+
+    p_deps = sub.add_parser("deps", help="Recursively scan workspace manifests for installed deps and version drift.")
     p_deps.add_argument("--workspace", default=".", help="Workspace directory path (default: current directory).")
-    p_deps.add_argument("--query", default="", help="Optional keyword filter.")
+    p_deps.add_argument("--query", default="", help="Optional package name or capability filter (e.g. 'validation', 'date', 'pdf').")
     p_deps.add_argument("--json", action="store_true", dest="as_json", help="Output structured JSON.")
 
     return parser
@@ -97,6 +112,67 @@ def _print_inspect_md(result: dict) -> str:
             f"- **github**: stars={gh.get('stars')}, forks={gh.get('forks')}, "
             f"open_issues={gh.get('open_issues')}, latest_release={gh.get('latest_release') or '-'}"
         )
+    sec = d.get("security") or {}
+    osv = sec.get("osv")
+    if isinstance(osv, dict):
+        if osv.get("checked"):
+            ids_str = f" ({', '.join(osv.get('ids') or [])})" if osv.get("ids") else ""
+            lines.append(
+                f"- **osv_cves**: {osv.get('count', 0)} (max_severity={osv.get('max_severity', 'NONE')}){ids_str}"
+            )
+        elif osv.get("error"):
+            lines.append(f"- **osv_cves**: unavailable ({osv['error']})")
+    sc = sec.get("openssf_scorecard")
+    if isinstance(sc, dict) and sc.get("available"):
+        checks = sc.get("checks") or {}
+        chk_str = ", ".join(f"{k}={v}" for k, v in checks.items())
+        lines.append(
+            f"- **openssf_scorecard**: {sc.get('score')}/10"
+            + (f" ({sc.get('date')})" if sc.get("date") else "")
+            + (f" [{chk_str}]" if chk_str else "")
+        )
+    npm_meta = d.get("npm")
+    if isinstance(npm_meta, dict):
+        lines.append(
+            f"- **npm_fit**: types={npm_meta.get('typescript_types')}, format={npm_meta.get('module_format')}, "
+            f"direct_deps={npm_meta.get('direct_dependencies')}, unpacked_size={npm_meta.get('unpacked_size')}, "
+            f"native_addon={npm_meta.get('has_native_addon')}"
+        )
+    violations = d.get("policy_violations") or []
+    if violations:
+        lines.append(f"- **policy_violations**: ⚠️ {', '.join(violations)}")
+    return "\n".join(lines)
+
+
+def _print_deps_md(payload: dict) -> str:
+    if payload.get("error"):
+        return f"Workspace scan failed: {payload['error']}"
+    deps = payload.get("dependencies") or []
+    pms = payload.get("package_managers") or {}
+    pm_note = f" | pkg managers: {', '.join(f'{k}={v}' for k, v in sorted(pms.items()))}" if pms else ""
+    lines = [
+        f"### Workspace dependencies ({len(deps)} matching across {payload.get('manifests_scanned', 0)} manifests in `{payload.get('workspace')}`{pm_note})"
+    ]
+    if payload.get("drift_count"):
+        lines.append(f"⚠️ **Version drift detected in {payload['drift_count']} package(s).**")
+    lines.append("")
+    for dep in deps:
+        sections = ",".join(dep.get("sections") or [])
+        reason = f" _[via {dep['match_reason']}]_" if dep.get("match_reason") else ""
+        if dep.get("has_drift"):
+            vers = ", ".join(f"`{v}`" for v in dep.get("versions") or [])
+            lines.append(
+                f"- `{dep['ecosystem']}` **{dep['name']}** ⚠️ DRIFT ({vers}) "
+                f"in {dep.get('occurrence_count', 1)} manifests [{sections}]{reason}"
+            )
+            for occ in dep.get("occurrences") or []:
+                lines.append(f"  - `{occ['spec']}` in `{occ['source']}` ({occ['section']})")
+        else:
+            occ_count = dep.get("occurrence_count", 1)
+            loc = f"{dep['source']}" if occ_count == 1 else f"{occ_count} manifests (e.g. {dep['source']})"
+            lines.append(
+                f"- `{dep['ecosystem']}` **{dep['name']}** `{dep['spec']}` ({loc}) [{sections}]{reason}"
+            )
     return "\n".join(lines)
 
 
@@ -115,6 +191,7 @@ def main(argv: list[str] | None = None) -> int:
             min_stars=args.min_stars,
             include_archived=args.include_archived,
             license_filter=args.license,
+            workspace=args.workspace or None,
         )
         print(json.dumps(payload, indent=2) if args.as_json else format_search_markdown(payload))
         return 0
@@ -125,20 +202,19 @@ def main(argv: list[str] | None = None) -> int:
         return 0
 
     if args.command == "inspect":
-        payload = inspect_target(args.target)
+        payload = inspect_target(args.target, workspace=args.workspace or None)
         print(json.dumps(payload, indent=2) if args.as_json else _print_inspect_md(payload))
+        return 0 if payload.get("ok") else 1
+
+    if args.command == "compare":
+        payload = compare_targets(args.targets, workspace=args.workspace or None)
+        print(json.dumps(payload, indent=2) if args.as_json else format_compare_markdown(payload))
         return 0 if payload.get("ok") else 1
 
     if args.command == "deps":
         payload = scan_workspace_deps(args.workspace, query=args.query)
-        if args.as_json:
-            print(json.dumps(payload, indent=2))
-        else:
-            deps = payload.get("dependencies") or []
-            print(f"### Workspace dependencies ({len(deps)} matching in `{payload.get('workspace')}`)")
-            for dep in deps:
-                print(f"- `{dep['ecosystem']}` **{dep['name']}** `{dep['spec']}` ({dep['source']})")
-        return 0
+        print(json.dumps(payload, indent=2) if args.as_json else _print_deps_md(payload))
+        return 0 if not payload.get("error") else 1
 
     return 2
 

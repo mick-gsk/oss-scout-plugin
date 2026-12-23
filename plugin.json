@@ -1,8 +1,13 @@
 {
   "name": "oss-scout",
   "displayName": "OSS Scout",
-  "version": "0.1.0",
-  "description": "Fast multi-registry open-source tool, library, plugin, and MCP server scout so agents reuse proven solutions instead of rebuilding them from scratch.",
+  "version": "0.2.0",
+  "description": "Fast multi-registry open-source tool, library, plugin, and MCP server scout with monorepo drift checks, OSV/OpenSSF security signals, and side-by-side comparisons.",
+  "suggestedPrompts": [
+    "Check this workspace for already-installed validation or date libraries and flag any version drift across packages.",
+    "Compare npm:zod, npm:valibot, and npm:yup for TypeScript types, bundle footprint, CVEs, and license fit.",
+    "Find maintained, permissive-licensed Python libraries for PDF table extraction."
+  ],
   "author": {
     "name": "mick-gsk",
     "url": "https://github.com/mick-gsk"

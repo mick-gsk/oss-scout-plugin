@@ -5,17 +5,29 @@ from __future__ import annotations
 import json
 import os
 import subprocess
+import sys
 import tempfile
 import unittest
 from pathlib import Path
+from unittest import mock
 
 ROOT = Path(__file__).resolve().parents[1]
+sys.path.insert(0, str(ROOT / "scripts"))
+
+import mcp_server  # noqa: E402
 
 
 class TestPluginAndMcpServer(unittest.TestCase):
     def test_plugin_manifest_and_structure(self) -> None:
         manifest = json.loads((ROOT / "plugin.json").read_text(encoding="utf-8"))
         self.assertEqual(manifest["name"], "oss-scout")
+        self.assertEqual(manifest["version"], "0.2.0")
+        prompts = manifest.get("suggestedPrompts")
+        self.assertIsInstance(prompts, list)
+        self.assertEqual(len(prompts), 3)
+        for p in prompts:
+            self.assertIsInstance(p, str)
+            self.assertTrue(p.strip())
         self.assertTrue((ROOT / "rules" / "AGENTS.md").is_file())
         skill_text = (ROOT / "skills" / "oss-scout" / "SKILL.md").read_text(encoding="utf-8")
         self.assertTrue(skill_text.startswith("---\nname: oss-scout\n"))
@@ -57,10 +69,60 @@ class TestPluginAndMcpServer(unittest.TestCase):
         lines = [json.loads(line) for line in proc.stdout.splitlines() if line.strip()]
         self.assertEqual(len(lines), 4)
         self.assertEqual(lines[0]["result"]["serverInfo"]["name"], "oss-scout")
+        self.assertEqual(lines[0]["result"]["serverInfo"]["version"], "0.2.0")
         tool_names = [t["name"] for t in lines[1]["result"]["tools"]]
-        self.assertEqual(tool_names, ["oss_search", "oss_find_plugins", "oss_inspect", "oss_check_deps"])
+        self.assertEqual(
+            tool_names,
+            ["oss_search", "oss_find_plugins", "oss_inspect", "oss_compare", "oss_check_deps"],
+        )
         self.assertFalse(lines[2]["result"]["isError"])
         self.assertEqual(lines[3]["result"], {})
+
+    def test_mcp_search_json_format_and_compare_tool(self) -> None:
+        fake_search = {
+            "query": "validation",
+            "kind": "library",
+            "ecosystems": ["npm"],
+            "total_found": 1,
+            "returned": 1,
+            "errors": {},
+            "results": [{"name": "zod", "score": 95.0}],
+        }
+        with mock.patch.object(mcp_server, "run_search", return_value=fake_search):
+            resp = mcp_server.handle_request(
+                {
+                    "jsonrpc": "2.0",
+                    "id": 10,
+                    "method": "tools/call",
+                    "params": {"name": "oss_search", "arguments": {"query": "validation", "format": "json"}},
+                }
+            )
+        self.assertIsNotNone(resp)
+        assert resp is not None
+        self.assertFalse(resp["result"]["isError"])
+        parsed = json.loads(resp["result"]["content"][0]["text"])
+        self.assertEqual(parsed["results"][0]["name"], "zod")
+
+        fake_compare = {
+            "ok": True,
+            "count": 2,
+            "items": [
+                {"target": "npm:zod", "ok": True, "dossier": {"name": "zod", "stars": 38000, "license": "MIT", "license_tier": "permissive", "age": "10d"}, "verdict": "Strong candidate"},
+                {"target": "npm:valibot", "ok": True, "dossier": {"name": "valibot", "stars": 7000, "license": "MIT", "license_tier": "permissive", "age": "5d"}, "verdict": "Strong candidate"},
+            ],
+        }
+        with mock.patch.object(mcp_server, "compare_targets", return_value=fake_compare):
+            resp2 = mcp_server.handle_request(
+                {
+                    "jsonrpc": "2.0",
+                    "id": 11,
+                    "method": "tools/call",
+                    "params": {"name": "oss_compare", "arguments": {"targets": ["npm:zod", "npm:valibot"]}},
+                }
+            )
+        assert resp2 is not None
+        self.assertFalse(resp2["result"]["isError"])
+        self.assertIn("### OSS Compare (2 candidates)", resp2["result"]["content"][0]["text"])
 
 
 if __name__ == "__main__":

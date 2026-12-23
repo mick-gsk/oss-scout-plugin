@@ -107,14 +107,31 @@ def format_age(iso_ts: str | None, now: datetime | None = None) -> str:
 
 
 def format_count(n: int | None) -> str:
-    """Format large integer metrics compactly (e.g., 12.4k, 1.8M)."""
+    """Format large integer metrics compactly (e.g., 12.4k, 1.8M, 2.0B)."""
     if n is None or n <= 0:
         return "-"
+    if n >= 1_000_000_000:
+        return f"{n / 1_000_000_000:.1f}B"
     if n >= 1_000_000:
         return f"{n / 1_000_000:.1f}M"
     if n >= 1_000:
         return f"{n / 1_000:.1f}k"
     return str(n)
+
+
+def format_bytes(size: int | None) -> str:
+    """Format byte counts compactly (e.g., 142 KB, 1.8 MB)."""
+    if size is None or size <= 0:
+        return "-"
+    if size >= 1_000_000:
+        return f"{size / 1_000_000:.1f} MB"
+    if size >= 1_000:
+        return f"{size / 1_000:.0f} KB"
+    return f"{size} B"
+
+
+def _tokenize(text: str) -> list[str]:
+    return [t for t in re.split(r"[^a-z0-9]+", text.lower()) if t]
 
 
 @dataclass
@@ -158,6 +175,10 @@ class Candidate:
     def license_tier(self) -> str:
         return classify_license(self.license)
 
+    @property
+    def metrics_available(self) -> bool:
+        return self.stars > 0 or self.monthly_downloads > 0 or self.dependents > 0
+
     def to_dict(self, now: datetime | None = None) -> dict[str, Any]:
         return {
             "name": self.name,
@@ -168,6 +189,7 @@ class Candidate:
             "stars": self.stars,
             "monthly_downloads": self.monthly_downloads,
             "dependents": self.dependents,
+            "metrics_available": self.metrics_available,
             "license": self.license or "unknown",
             "license_tier": self.license_tier,
             "version": self.version,
@@ -190,7 +212,15 @@ def _adoption_points(c: Candidate) -> float:
     dep_pts = min(10.0, math.log10(c.dependents + 1) * 3.0) if c.dependents > 0 else 0.0
     base = max(star_pts, dl_pts)
     if base == 0.0 and c.ecosystem == "mcp" and not c.deprecated:
-        base = 24.0
+        # Transparent readiness signals instead of an opaque placeholder score when no adoption metrics exist.
+        readiness = 0.0
+        if c.repo_url:
+            readiness += 4.0
+        if c.install_cmd:
+            readiness += 4.0
+        if c.version:
+            readiness += 2.0
+        return readiness
     return min(40.0, base + dep_pts * 0.4)
 
 
@@ -210,15 +240,40 @@ def _freshness_points(c: Candidate, now: datetime | None = None) -> float:
 
 
 def _relevance_points(c: Candidate, query_tokens: list[str]) -> float:
+    """Score query relevance with word-boundary/token weighting over loose substring matches."""
     if not query_tokens:
         return 10.0
+
     name_l = c.name.lower()
-    haystack = " ".join([name_l, c.description.lower(), " ".join(t.lower() for t in c.topics)])
-    matched = sum(1 for tok in query_tokens if tok in haystack)
-    name_hits = sum(1 for tok in query_tokens if tok in name_l)
-    ratio = matched / len(query_tokens)
-    bonus = min(6.0, name_hits * 3.0)
-    return min(20.0, ratio * 14.0 + bonus)
+    short_name = name_l.rsplit("/", 1)[-1].rsplit(":", 1)[-1]
+    name_tokens = set(_tokenize(name_l))
+    topic_tokens = {tok for topic in c.topics for tok in _tokenize(topic)}
+    desc_l = c.description.lower()
+    desc_tokens = set(_tokenize(desc_l))
+
+    score_sum = 0.0
+    name_bonus = 0.0
+    for tok in query_tokens:
+        if short_name == tok or name_l == tok:
+            score_sum += 1.0
+            name_bonus += 5.0
+        elif tok in name_tokens:
+            score_sum += 1.0
+            name_bonus += 3.5
+        elif tok in topic_tokens:
+            score_sum += 0.95
+            name_bonus += 1.0
+        elif tok in desc_tokens:
+            score_sum += 0.9
+        elif tok in name_l:
+            # Substring inside another word (e.g. "pdf" in "spdf") is heavily discounted.
+            score_sum += 0.25
+            name_bonus += 0.5
+        elif tok in desc_l:
+            score_sum += 0.2
+
+    ratio = score_sum / len(query_tokens)
+    return min(20.0, ratio * 14.0 + min(6.0, name_bonus))
 
 
 def _license_points(c: Candidate) -> float:
@@ -234,7 +289,7 @@ def _license_points(c: Candidate) -> float:
 
 def score_candidate(c: Candidate, query: str, now: datetime | None = None) -> float:
     """Compute a 0..100 composite quality/fit score for a candidate."""
-    tokens = [t for t in re.split(r"[^a-z0-9]+", query.lower()) if len(t) >= 2]
+    tokens = [t for t in _tokenize(query) if len(t) >= 2]
     total = (
         _adoption_points(c)
         + _freshness_points(c, now=now)

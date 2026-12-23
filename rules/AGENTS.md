@@ -8,7 +8,7 @@ Before writing a substantial reusable component, tool, integration, or plugin fr
 
 ## When TO run OSS Scout automatically
 
-Use the `oss-scout` skill (and its MCP tools `oss_check_deps`, `oss_search`, `oss_find_plugins`, `oss_inspect` — or `scripts/oss_scout.py` if MCP is unavailable) **before implementing** when the task involves a non-trivial reusable capability (~150+ LOC of non-domain-specific code or complex edge cases), such as:
+Use the `oss-scout` skill (and its MCP tools `oss_check_deps`, `oss_search`, `oss_find_plugins`, `oss_inspect`, `oss_compare` — or `scripts/oss_scout.py` if MCP is unavailable) **before implementing** when the task involves a non-trivial reusable capability (~150+ LOC of non-domain-specific code or complex edge cases), such as:
 
 - Parsers, converters, or extractors (PDF, Markdown, HTML, Office docs, AST, audio/video/image, CSV/Parquet)
 - Auth, OAuth, crypto, rate limiting, job queues, schedulers, or state machines
