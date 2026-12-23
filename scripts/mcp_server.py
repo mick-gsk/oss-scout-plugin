@@ -76,8 +76,8 @@ TOOLS: list[dict[str, Any]] = [
     {
         "name": "oss_find_plugins",
         "description": (
-            "Search for ready-made MCP servers, Antigravity/Claude/Gemini plugins, agent skills, "
-            "and framework extensions across the Official MCP Registry, GitHub, and npm."
+            "Search for ready-made MCP servers, AI coding agent plugins, agent skills, "
+            "and editor/framework extensions across the Official MCP Registry, GitHub, and npm."
         ),
         "inputSchema": {
             "type": "object",

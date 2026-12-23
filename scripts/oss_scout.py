@@ -76,6 +76,23 @@ def _build_parser() -> argparse.ArgumentParser:
     p_deps.add_argument("--query", default="", help="Optional package name or capability filter (e.g. 'validation', 'date', 'pdf').")
     p_deps.add_argument("--json", action="store_true", dest="as_json", help="Output structured JSON.")
 
+    p_cfg = sub.add_parser(
+        "config",
+        help="Print ready-to-paste MCP server configuration for any AI coding agent or editor.",
+    )
+    p_cfg.add_argument(
+        "--client",
+        default="generic",
+        choices=("generic", "cursor", "windsurf", "claude-desktop", "cline", "vscode", "codex", "zed", "opencode", "claude-code"),
+        help="Target MCP client format (default: generic mcpServers JSON).",
+    )
+    p_cfg.add_argument(
+        "--python",
+        action="store_true",
+        dest="use_python",
+        help="Point directly to python3 + mcp_server.py instead of the Node.js cross-platform launcher.",
+    )
+
     return parser
 
 
@@ -176,6 +193,44 @@ def _print_deps_md(payload: dict) -> str:
     return "\n".join(lines)
 
 
+def format_client_config(client: str, *, use_python: bool = False) -> str:
+    """Render ready-to-paste MCP configuration for popular AI coding agents and editors."""
+    repo_root = _SCRIPT_DIR.parent
+    if use_python:
+        cmd = "python3"
+        args = [str(_SCRIPT_DIR / "mcp_server.py")]
+    else:
+        cmd = "node"
+        args = [str(_SCRIPT_DIR / "launch_mcp.mjs")]
+
+    if client == "vscode":
+        return json.dumps(
+            {"servers": {"oss-scout": {"type": "stdio", "command": cmd, "args": args}}},
+            indent=2,
+        )
+    if client == "zed":
+        return json.dumps(
+            {"context_servers": {"oss-scout": {"command": cmd, "args": args}}},
+            indent=2,
+        )
+    if client == "opencode":
+        return json.dumps(
+            {"mcp": {"oss-scout": {"type": "local", "command": [cmd, *args], "enabled": True}}},
+            indent=2,
+        )
+    if client == "codex":
+        toml_args = ", ".join(json.dumps(a) for a in args)
+        return f'[mcp_servers.oss-scout]\ncommand = {json.dumps(cmd)}\nargs = [{toml_args}]'
+    if client == "claude-code":
+        return (
+            f"# Option A: Load full plugin (MCP server + skill)\n"
+            f"claude --plugin-dir {repo_root}\n\n"
+            f"# Option B: Register MCP server only\n"
+            f"claude mcp add --transport stdio oss-scout -- {cmd} {' '.join(args)}"
+        )
+    return json.dumps({"mcpServers": {"oss-scout": {"command": cmd, "args": args}}}, indent=2)
+
+
 def main(argv: list[str] | None = None) -> int:
     parser = _build_parser()
     args = parser.parse_args(argv)
@@ -215,6 +270,10 @@ def main(argv: list[str] | None = None) -> int:
         payload = scan_workspace_deps(args.workspace, query=args.query)
         print(json.dumps(payload, indent=2) if args.as_json else _print_deps_md(payload))
         return 0 if not payload.get("error") else 1
+
+    if args.command == "config":
+        print(format_client_config(args.client, use_python=args.use_python))
+        return 0
 
     return 2
 

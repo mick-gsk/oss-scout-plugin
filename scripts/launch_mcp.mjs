@@ -8,8 +8,14 @@
 
 import { spawn, spawnSync } from "node:child_process";
 import path from "node:path";
+import { fileURLToPath } from "node:url";
 
-const root = process.env.PLUGIN_ROOT || process.cwd();
+const scriptDir = path.dirname(fileURLToPath(import.meta.url));
+const root =
+  process.env.PLUGIN_ROOT ||
+  process.env.CLAUDE_PLUGIN_ROOT ||
+  process.env.GEMINI_EXTENSION_PATH ||
+  path.resolve(scriptDir, "..");
 const serverPath = path.join(root, "scripts", "mcp_server.py");
 
 const candidates =

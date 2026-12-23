@@ -1,0 +1,28 @@
+{
+  "name": "oss-scout",
+  "version": "0.2.0",
+  "description": "Fast multi-registry open-source tool, library, plugin, and MCP server scout with monorepo drift checks, OSV/OpenSSF security signals, and side-by-side comparisons.",
+  "author": {
+    "name": "mick-gsk",
+    "url": "https://github.com/mick-gsk"
+  },
+  "homepage": "https://github.com/mick-gsk/oss-scout-plugin",
+  "repository": "https://github.com/mick-gsk/oss-scout-plugin",
+  "license": "MIT",
+  "keywords": [
+    "open-source",
+    "mcp",
+    "dependencies",
+    "monorepo",
+    "security",
+    "osv",
+    "openssf"
+  ],
+  "skills": "./skills/",
+  "mcpServers": "./mcp_config.json",
+  "interface": {
+    "displayName": "OSS Scout",
+    "shortDescription": "Zero-dependency multi-registry OSS, plugin & MCP scout with monorepo drift and security checks.",
+    "category": "Developer Tools"
+  }
+}

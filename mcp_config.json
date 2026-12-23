@@ -4,7 +4,7 @@
       "command": "node",
       "args": [
         "-e",
-        "import('node:path').then(async ({ default: path }) => { const { pathToFileURL } = await import('node:url'); const root = process.env.PLUGIN_ROOT || process.cwd(); await import(pathToFileURL(path.join(root, 'scripts', 'launch_mcp.mjs')).href); })"
+        "import('node:path').then(async ({ default: path }) => { const { pathToFileURL } = await import('node:url'); const root = process.env.PLUGIN_ROOT || process.env.CLAUDE_PLUGIN_ROOT || process.env.GEMINI_EXTENSION_PATH || process.cwd(); await import(pathToFileURL(path.join(root, 'scripts', 'launch_mcp.mjs')).href); })"
       ]
     }
   }

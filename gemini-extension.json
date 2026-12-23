@@ -1,0 +1,12 @@
+{
+  "name": "oss-scout",
+  "version": "0.2.0",
+  "description": "Fast multi-registry open-source tool, library, plugin, and MCP server scout with monorepo drift checks, OSV/OpenSSF security signals, and side-by-side comparisons.",
+  "contextFileName": "AGENTS.md",
+  "mcpServers": {
+    "oss-scout": {
+      "command": "node",
+      "args": ["${extensionPath}/scripts/launch_mcp.mjs"]
+    }
+  }
+}
