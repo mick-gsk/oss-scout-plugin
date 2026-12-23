@@ -15,7 +15,9 @@ if str(_SCRIPT_DIR) not in sys.path:
 from engine import (
     ALL_ECOSYSTEMS,
     compare_targets,
+    compose_solution,
     format_compare_markdown,
+    format_compose_markdown,
     format_search_markdown,
     inspect_target,
     run_search,
@@ -129,6 +131,55 @@ TOOLS: list[dict[str, Any]] = [
         },
     },
     {
+        "name": "oss_compose",
+        "description": (
+            "Decompose a multi-part problem into 2-5 building blocks and propose effective combinations of "
+            "specific parts from existing plugins, MCP servers, libraries, CLIs, and already-installed workspace "
+            "dependencies — including multi-part overlap detection, license/runtime boundary checks, and wiring notes."
+        ),
+        "inputSchema": {
+            "type": "object",
+            "properties": {
+                "goal": {"type": "string", "description": "Overall problem or workflow to solve."},
+                "steps": {
+                    "type": "array",
+                    "items": {
+                        "oneOf": [
+                            {"type": "string"},
+                            {
+                                "type": "object",
+                                "properties": {
+                                    "capability": {"type": "string", "description": "Role/part name (e.g. 'PDF table extraction')."},
+                                    "query": {"type": "string", "description": "Search query for this part."},
+                                    "kind": {"type": "string", "enum": ["any", "library", "cli", "plugin", "mcp", "service"]},
+                                    "language": {"type": "string"},
+                                    "ecosystems": {"type": "array", "items": {"type": "string", "enum": list(ALL_ECOSYSTEMS)}},
+                                },
+                            },
+                        ]
+                    },
+                    "description": "Optional explicit sub-capabilities to combine (auto-decomposed from `goal` if omitted).",
+                },
+                "kind": {
+                    "type": "string",
+                    "enum": ["any", "library", "cli", "plugin", "mcp", "service"],
+                    "default": "any",
+                    "description": "Default artifact category for steps that do not specify one.",
+                },
+                "language": {"type": "string", "description": "Optional default programming language."},
+                "license_filter": {"type": "string", "enum": ["any", "permissive", "no-copyleft"], "default": "any"},
+                "min_stars": {"type": "integer", "minimum": 0, "default": 0},
+                "per_step_limit": {"type": "integer", "minimum": 1, "maximum": 5, "default": 3},
+                "workspace": {
+                    "type": "string",
+                    "description": "Optional workspace path to reuse already-installed deps, detect lockfile PM, and apply `.oss-scout.json` policy.",
+                },
+                "format": {"type": "string", "enum": ["markdown", "json"], "default": "markdown"},
+            },
+            "required": ["goal"],
+        },
+    },
+    {
         "name": "oss_check_deps",
         "description": (
             "Recursively scan monorepo and single-repo manifests (package.json, pyproject.toml, requirements.txt, "
@@ -187,6 +238,21 @@ def _execute_tool(name: str, args: dict[str, Any]) -> tuple[str, bool]:
         payload = compare_targets(targets, workspace=args.get("workspace") or None)
         fmt = str(args.get("format") or "markdown").lower()
         text = json.dumps(payload, indent=2) if fmt == "json" else format_compare_markdown(payload)
+        return text, not bool(payload.get("ok"))
+
+    if name == "oss_compose":
+        payload = compose_solution(
+            str(args.get("goal") or ""),
+            steps=args.get("steps") if isinstance(args.get("steps"), list) else None,
+            kind=str(args.get("kind") or "any"),
+            language=args.get("language") or None,
+            license_filter=str(args.get("license_filter") or "any"),
+            min_stars=int(args.get("min_stars") or 0),
+            per_step_limit=int(args.get("per_step_limit") or 3),
+            workspace=args.get("workspace") or None,
+        )
+        fmt = str(args.get("format") or "markdown").lower()
+        text = json.dumps(payload, indent=2) if fmt == "json" else format_compose_markdown(payload)
         return text, not bool(payload.get("ok"))
 
     if name == "oss_check_deps":

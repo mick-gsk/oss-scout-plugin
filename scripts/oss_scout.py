@@ -15,7 +15,9 @@ if str(_SCRIPT_DIR) not in sys.path:
 from engine import (
     ALL_ECOSYSTEMS,
     compare_targets,
+    compose_solution,
     format_compare_markdown,
+    format_compose_markdown,
     format_search_markdown,
     inspect_target,
     run_search,
@@ -26,7 +28,7 @@ from engine import (
 def _build_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(
         prog="oss-scout",
-        description="Search, inspect, and compare open-source tools, libraries, plugins, and MCP servers.",
+        description="Search, inspect, compare, and compose open-source tools, libraries, plugins, and MCP servers.",
     )
     sub = parser.add_subparsers(dest="command", required=True)
 
@@ -70,6 +72,30 @@ def _build_parser() -> argparse.ArgumentParser:
     p_compare.add_argument("targets", nargs="+", help="2-4 targets (e.g. npm:zod npm:valibot npm:yup).")
     p_compare.add_argument("--workspace", default=".", help="Workspace directory for package manager & .oss-scout.json policy.")
     p_compare.add_argument("--json", action="store_true", dest="as_json", help="Output structured JSON.")
+
+    p_compose = sub.add_parser(
+        "compose",
+        help="Combine specific parts of existing plugins, libraries, CLIs, and local deps to solve a multi-part goal.",
+    )
+    p_compose.add_argument("goal", help="Overall goal or workflow (e.g. 'scrape web tables and validate schema and store in postgres').")
+    p_compose.add_argument(
+        "--step",
+        action="append",
+        default=[],
+        help="Explicit sub-capability (repeatable; optional '<kind>:<query>' prefix, e.g. --step 'plugin:playwright mcp' --step 'library:schema validation').",
+    )
+    p_compose.add_argument(
+        "--kind",
+        default="any",
+        choices=("any", "library", "cli", "plugin", "mcp", "service"),
+        help="Default artifact kind for steps.",
+    )
+    p_compose.add_argument("--language", default="", help="Optional default language.")
+    p_compose.add_argument("--license", default="any", choices=("any", "permissive", "no-copyleft"), help="License compatibility filter.")
+    p_compose.add_argument("--min-stars", type=int, default=0, help="Minimum GitHub stars filter.")
+    p_compose.add_argument("--per-step-limit", type=int, default=3, help="Max candidates per building block (default: 3).")
+    p_compose.add_argument("--workspace", default=".", help="Workspace directory for local dep reuse, PM detection, and .oss-scout.json policy.")
+    p_compose.add_argument("--json", action="store_true", dest="as_json", help="Output structured JSON.")
 
     p_deps = sub.add_parser("deps", help="Recursively scan workspace manifests for installed deps and version drift.")
     p_deps.add_argument("--workspace", default=".", help="Workspace directory path (default: current directory).")
@@ -264,6 +290,31 @@ def main(argv: list[str] | None = None) -> int:
     if args.command == "compare":
         payload = compare_targets(args.targets, workspace=args.workspace or None)
         print(json.dumps(payload, indent=2) if args.as_json else format_compare_markdown(payload))
+        return 0 if payload.get("ok") else 1
+
+    if args.command == "compose":
+        parsed_steps: list[str | dict] | None = None
+        if args.step:
+            parsed_steps = []
+            for raw_step in args.step:
+                s = raw_step.strip()
+                if ":" in s:
+                    prefix, rest = s.split(":", 1)
+                    if prefix.strip().lower() in ("any", "library", "cli", "plugin", "mcp", "service") and rest.strip():
+                        parsed_steps.append({"capability": rest.strip(), "query": rest.strip(), "kind": prefix.strip().lower()})
+                        continue
+                parsed_steps.append(s)
+        payload = compose_solution(
+            args.goal,
+            steps=parsed_steps,
+            kind=args.kind,
+            language=args.language or None,
+            license_filter=args.license,
+            min_stars=args.min_stars,
+            per_step_limit=args.per_step_limit,
+            workspace=args.workspace or None,
+        )
+        print(json.dumps(payload, indent=2) if args.as_json else format_compose_markdown(payload))
         return 0 if payload.get("ok") else 1
 
     if args.command == "deps":

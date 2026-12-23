@@ -11,8 +11,9 @@ It searches, inspects, and compares open-source libraries, CLI tools, self-hoste
   - `oss_find_plugins` — Dedicated search for **MCP servers, AI coding agent plugins, agent skills, and editor/framework extensions**.
   - `oss_inspect` — Deep health & supply-chain dossier (`owner/repo`, `pypi:<pkg>`, `npm:<pkg>`, `crates:<pkg>`, `maven:<g:a>`, `nuget:<pkg>`, `mcp:<name>`): stars, monthly downloads, latest release, **OSV.dev CVEs**, **OpenSSF Scorecard**, and for npm packages **TypeScript types, ESM/CJS format, direct deps, unpacked size, and native-addon flags**.
   - `oss_compare` — Runs `oss_inspect` in parallel for 2–4 candidates and returns a compact side-by-side decision matrix (adoption, freshness, license, CVEs, OpenSSF, footprint, TS/ESM fit, and verdict).
+  - `oss_compose` — Decomposes a multi-part goal into 2–5 building blocks and proposes **effective combinations of specific parts** from existing plugins, MCP servers, libraries, CLIs, and already-installed workspace dependencies — including multi-part overlap detection and license/runtime boundary checks.
   - `oss_check_deps` — Recursive monorepo-aware manifest scanner (`package.json`, `pyproject.toml`, `requirements.txt`, `Cargo.toml`, `go.mod`, `composer.json`, `pom.xml`, `build.gradle`, `*.csproj`) with directory pruning, `pnpm-workspace.yaml` / `workspaces` awareness, dependency section separation, **version drift detection**, and **capability/synonym matching** (`validation`, `date`, `http`, `pdf`, `queue`, `auth`, plus local `node_modules` descriptions).
-- **Standalone CLI** (`scripts/oss_scout.py`) — Identical capabilities (`search`, `plugins`, `inspect`, `compare`, `deps`, `config`) from any terminal or agent without MCP.
+- **Standalone CLI** (`scripts/oss_scout.py`) — Identical capabilities (`search`, `plugins`, `inspect`, `compare`, `compose`, `deps`, `config`) from any terminal or agent without MCP.
 - **Cross-Agent Standards Bundled**:
   - **Open Agent Skill** (`skills/oss-scout/SKILL.md` + `references/decision-matrix.md`) — Progressive-disclosure workflow compatible with Claude Code, Codex, Cursor, VS Code/Copilot, Antigravity, Gemini CLI, OpenCode, Windsurf, and other Agent Skills clients.
   - **Selective Reuse-Before-Build Rule** (`AGENTS.md` + `rules/AGENTS.md`) — Triggers only for non-trivial reusable capabilities (~150+ LOC infrastructure, parsers, auth, UI primitives, plugins/MCPs) and skips bug fixes, refactors, glue code, and domain logic.
@@ -89,6 +90,10 @@ python3 scripts/oss_scout.py search "pdf table extraction" --language python
 
 # Compare 2-4 candidates side-by-side (CVEs, OpenSSF, size, TS types)
 python3 scripts/oss_scout.py compare npm:zod npm:valibot npm:yup
+
+# Compose parts of multiple tools/plugins + already-installed workspace deps
+python3 scripts/oss_scout.py compose "capture web tables, validate schema, and save to postgres" \
+  --step "plugin:playwright mcp" --step "library:validation" --step "plugin:postgres mcp" --workspace /path/to/repo
 
 # Inspect a specific candidate in depth
 python3 scripts/oss_scout.py inspect npm:zod

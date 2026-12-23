@@ -24,6 +24,11 @@ from registries import (
     search_pypi,
     search_rubygems,
 )
+from composer import (
+    compose_solution as _compose_solution,
+    decompose_goal,
+    format_compose_markdown,
+)
 from workspace import (
     adapt_install_cmd,
     check_policy_violations,
@@ -50,9 +55,12 @@ ALL_ECOSYSTEMS = (
 __all__ = [
     "ALL_ECOSYSTEMS",
     "compare_targets",
+    "compose_solution",
+    "decompose_goal",
     "deduplicate_and_rank",
     "detect_package_managers",
     "format_compare_markdown",
+    "format_compose_markdown",
     "format_search_markdown",
     "inspect_target",
     "load_workspace_policy",
@@ -429,6 +437,31 @@ def compare_targets(targets: list[str], *, workspace: str | Path | None = None) 
         if load_workspace_policy(workspace):
             payload["policy_active"] = True
     return payload
+
+
+def compose_solution(
+    goal: str,
+    *,
+    steps: list[str | dict[str, Any]] | None = None,
+    kind: str = "any",
+    language: str | None = None,
+    license_filter: str = "any",
+    min_stars: int = 0,
+    per_step_limit: int = 3,
+    workspace: str | Path | None = None,
+) -> dict[str, Any]:
+    """Compose a multi-part solution by combining focused capabilities from local deps, libraries, CLIs, and plugins/MCPs."""
+    return _compose_solution(
+        goal,
+        steps=steps,
+        search_fn=run_search,
+        kind=kind,
+        language=language,
+        license_filter=license_filter,
+        min_stars=min_stars,
+        per_step_limit=per_step_limit,
+        workspace=workspace,
+    )
 
 
 def format_compare_markdown(payload: dict[str, Any]) -> str:

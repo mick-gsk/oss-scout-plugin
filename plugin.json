@@ -6,7 +6,7 @@
   "suggestedPrompts": [
     "Check this workspace for already-installed validation or date libraries and flag any version drift across packages.",
     "Compare npm:zod, npm:valibot, and npm:yup for TypeScript types, bundle footprint, CVEs, and license fit.",
-    "Find maintained, permissive-licensed Python libraries for PDF table extraction."
+    "Find the best combination of existing plugins, libraries, and local dependencies to scrape web tables, validate the schema, and store results in Postgres."
   ],
   "author": {
     "name": "mick-gsk",

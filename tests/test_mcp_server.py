@@ -73,7 +73,7 @@ class TestPluginAndMcpServer(unittest.TestCase):
         tool_names = [t["name"] for t in lines[1]["result"]["tools"]]
         self.assertEqual(
             tool_names,
-            ["oss_search", "oss_find_plugins", "oss_inspect", "oss_compare", "oss_check_deps"],
+            ["oss_search", "oss_find_plugins", "oss_inspect", "oss_compare", "oss_compose", "oss_check_deps"],
         )
         self.assertFalse(lines[2]["result"]["isError"])
         self.assertEqual(lines[3]["result"], {})

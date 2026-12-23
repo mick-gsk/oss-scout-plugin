@@ -8,7 +8,7 @@ Before writing a substantial reusable component, tool, integration, or plugin fr
 
 ## When TO run OSS Scout automatically
 
-Use the `oss-scout` skill (and its MCP tools `oss_check_deps`, `oss_search`, `oss_find_plugins`, `oss_inspect`, `oss_compare` — or `scripts/oss_scout.py` if MCP is unavailable) **before implementing** when the task involves a non-trivial reusable capability (~150+ LOC of non-domain-specific code or complex edge cases), such as:
+Use the `oss-scout` skill (and its MCP tools `oss_check_deps`, `oss_search`, `oss_find_plugins`, `oss_inspect`, `oss_compare`, `oss_compose` — or `scripts/oss_scout.py` if MCP is unavailable) **before implementing** when the task involves a non-trivial reusable capability (~150+ LOC of non-domain-specific code or complex edge cases), such as:
 
 - Parsers, converters, or extractors (PDF, Markdown, HTML, Office docs, AST, audio/video/image, CSV/Parquet)
 - Auth, OAuth, crypto, rate limiting, job queues, schedulers, or state machines
@@ -28,6 +28,7 @@ Do **not** waste time or add bloat by scouting for:
 
 ## Decision discipline
 
-1. **Check local deps first** (`oss_check_deps`) so you do not introduce a second library for the same job.
-2. **Respect project boundaries**: Honor the repository's language stack, zero-dependency constraints, ADR rules, and license requirements (flag GPL/AGPL/SSPL explicitly).
-3. **Stay concise**: If a strong maintained candidate fits cleanly, recommend adopting or thinly wrapping it (with stars/downloads, freshness, license, and install command) before building custom code. If nothing fits, proceed with a clean custom implementation without ceremony.
+1. **Check local deps first** (`oss_check_deps`) so you do not introduce a second library for the same job (and catch version drift across monorepo packages).
+2. **Compose parts when no single tool fits cleanly** (`oss_compose`): For multi-part problems, combine specific focused capabilities from different plugins, libraries, CLIs, and already-installed workspace deps rather than forcing a single bloated monolith — and clearly state *which part* of each tool is used and how they connect.
+3. **Respect project boundaries**: Honor the repository's language stack, zero-dependency constraints, `.oss-scout.json` guardrails, and license requirements (flag GPL/AGPL/SSPL explicitly).
+4. **Stay concise**: If a strong maintained candidate (or focused combination) fits cleanly, recommend adopting, wrapping, or composing it (with stars/downloads, freshness, CVE/OpenSSF status, license, and repo-matched install command) before building custom code. If nothing fits, proceed with a clean custom implementation without ceremony.

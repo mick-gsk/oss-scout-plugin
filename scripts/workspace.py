@@ -868,6 +868,27 @@ def _match_query_for_dep(
     return None
 
 
+def match_scanned_deps(
+    dependencies: list[dict[str, Any]],
+    query: str,
+    workspace: str | Path,
+) -> list[dict[str, Any]]:
+    """Filter an already-scanned dependency list against a query using name, synonyms, or local node_modules metadata."""
+    tokens = [t for t in re.split(r"[^a-z0-9]+", query.lower()) if len(t) >= 2]
+    if not tokens:
+        return list(dependencies)
+    root = Path(workspace).resolve()
+    npm_meta_cache: dict[str, str] = {}
+    matched: list[dict[str, Any]] = []
+    for dep in dependencies:
+        reason = _match_query_for_dep(dep, tokens, root, npm_meta_cache)
+        if reason:
+            copy_dep = dict(dep)
+            copy_dep["match_reason"] = reason
+            matched.append(copy_dep)
+    return matched
+
+
 def scan_workspace_deps(workspace: str | Path, query: str = "") -> dict[str, Any]:
     """Recursively scan workspace manifests, detect version drift, and match by name or capability."""
     root = Path(workspace).resolve()
@@ -911,16 +932,8 @@ def scan_workspace_deps(workspace: str | Path, query: str = "") -> dict[str, Any
 
     ordered = sorted(grouped.values(), key=lambda d: (d["ecosystem"], d["name"].lower()))
 
-    tokens = [t for t in re.split(r"[^a-z0-9]+", query.lower()) if len(t) >= 2]
-    if tokens:
-        npm_meta_cache: dict[str, str] = {}
-        matched_deps: list[dict[str, Any]] = []
-        for dep in ordered:
-            reason = _match_query_for_dep(dep, tokens, root, npm_meta_cache)
-            if reason:
-                dep["match_reason"] = reason
-                matched_deps.append(dep)
-        ordered = matched_deps
+    if query.strip():
+        ordered = match_scanned_deps(ordered, query, root)
 
     drifting = [
         {
